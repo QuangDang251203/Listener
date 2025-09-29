@@ -1,47 +1,42 @@
+version: "3.8"
 services:
-  app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: prod
-    restart: unless-stopped
-    ports:
-      - ${PORT}:${PORT}
+  postgres:
+    image: postgres:15
+    restart: always
     environment:
-      APP_ENV: ${APP_ENV}
-      PORT: ${PORT}
-      BLUEPRINT_DB_HOST: ${BLUEPRINT_DB_HOST}
-      BLUEPRINT_DB_PORT: ${BLUEPRINT_DB_PORT}
-      BLUEPRINT_DB_DATABASE: ${BLUEPRINT_DB_DATABASE}
-      BLUEPRINT_DB_USERNAME: ${BLUEPRINT_DB_USERNAME}
-      BLUEPRINT_DB_PASSWORD: ${BLUEPRINT_DB_PASSWORD}
-      BLUEPRINT_DB_SCHEMA: ${BLUEPRINT_DB_SCHEMA}
-    depends_on:
-      psql_bp:
-        condition: service_healthy
-    networks:
-      - blueprint
-  psql_bp:
-    image: postgres:latest
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${BLUEPRINT_DB_DATABASE}
-      POSTGRES_USER: ${BLUEPRINT_DB_USERNAME}
-      POSTGRES_PASSWORD: ${BLUEPRINT_DB_PASSWORD}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: offchain
     ports:
-      - "${BLUEPRINT_DB_PORT}:5432"
+      - "5433:5432"
     volumes:
-      - psql_volume_bp:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "sh -c 'pg_isready -U ${BLUEPRINT_DB_USERNAME} -d ${BLUEPRINT_DB_DATABASE}'"]
-      interval: 5s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-    networks:
-      - blueprint
+      - pgdata:/var/lib/postgresql/data
 
+  redis:
+    image: redis:7
+    ports:
+      - "6380:6379"
+
+  hardhat:
+    image: node:20
+    working_dir: /app
+    volumes:
+      - ./hardhat:/app
+    command: npx hardhat node
+    ports:
+      - "8545:8545"
+
+  app:
+    build: .             # hoặc image: eth_offchain_lab-app nếu bạn đã có image trên Docker Hub/local
+    # image: eth_offchain_lab-app
+    env_file:
+      - .env             # file .env chứa RPC_HTTP, RPC_WS, POSTGRES_DSN...
+    # hoặc dùng environment: - RPC_HTTP=...
+    ports:
+      - "8080:8080"      # nếu app expose http
+    depends_on:
+      - postgres
+      - redis
+      - hardhat
 volumes:
-  psql_volume_bp:
-networks:
-  blueprint:
+  pgdata:

@@ -1,39 +1,56 @@
 package server
 
 import (
-	"fmt"
+	"context"
+	httpapi "eth_offchain_lab/internal/http"
+	service "eth_offchain_lab/internal/service/event"
+	"log"
 	"net/http"
-	"os"
-	"strconv"
 	"time"
 
-	_ "github.com/joho/godotenv/autoload"
-
-	"eth_offchain_lab/internal/database"
+	"github.com/go-chi/chi/v5"
 )
 
 type Server struct {
-	port int
-
-	db database.Service
+	httpSrv *http.Server
+	router  *chi.Mux
+	svc     service.EventService
 }
 
-func NewServer() *http.Server {
-	port, _ := strconv.Atoi(os.Getenv("PORT"))
-	NewServer := &Server{
-		port: port,
+func New(svc service.EventService, addr string) *Server {
+	router := chi.NewRouter()
 
-		db: database.New(),
+	h := httpapi.NewEventHandler(svc)
+	httpapi.RegisterEventRoutes(router, h)
+
+	s := &http.Server{
+		Addr:         addr,
+		Handler:      router,
+		ReadTimeout:  15 * time.Second,
+		WriteTimeout: 15 * time.Second,
+		IdleTimeout:  60 * time.Second,
 	}
-
-	// Declare Server config
-	server := &http.Server{
-		Addr:         fmt.Sprintf(":%d", NewServer.port),
-		Handler:      NewServer.RegisterRoutes(),
-		IdleTimeout:  time.Minute,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 30 * time.Second,
+	return &Server{
+		httpSrv: s,
+		router:  router,
+		svc:     svc,
 	}
+}
 
-	return server
+func (s *Server) Start() error {
+	log.Printf("Starting http server on %s", s.httpSrv.Addr)
+	return s.httpSrv.ListenAndServe()
+}
+
+func (s *Server) StartAsync() {
+	go func() {
+		if err := s.Start(); err != nil && err != http.ErrServerClosed {
+			log.Fatal("http server failed: %v", err)
+		}
+	}()
+}
+
+func (s *Server) Shutdown(ctx context.Context) error {
+	log.Printf("Shutting down http server...")
+	return s.httpSrv.Shutdown(ctx)
 }
